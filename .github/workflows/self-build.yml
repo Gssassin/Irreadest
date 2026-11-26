@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: meta
@@ -39,24 +40,16 @@ jobs:
           fi
           echo "version=${BASE}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          MATRIX=$(node -e 'const configs=[{os:"windows-latest",platform:"windows",rust_target:"x86_64-pc-windows-msvc"},{os:"ubuntu-22.04",platform:"linux",rust_target:"x86_64-unknown-linux-gnu"},{os:"ubuntu-latest",platform:"android",rust_target:"aarch64-linux-android"}]; const p=process.env.INPUT_PLATFORM; console.log(JSON.stringify({config:configs.filter(c=>p==="all"||c.platform===p)}))')
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+        env:
+          INPUT_PLATFORM: ${{ inputs.platform }}
 
   build:
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        config:
-          - os: windows-latest
-            platform: windows
-            rust_target: x86_64-pc-windows-msvc
-          - os: ubuntu-22.04
-            platform: linux
-            rust_target: x86_64-unknown-linux-gnu
-          - os: ubuntu-latest
-            platform: android
-            rust_target: aarch64-linux-android
-
-    if: inputs.platform == 'all' || inputs.platform == matrix.config.platform
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 90
     steps:

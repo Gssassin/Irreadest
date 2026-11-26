@@ -107,7 +107,7 @@ interface GiftComposerProps {
 const tierFeatures = (tier: GiftTier, _: TranslationFunc): string[] => {
   const { features, limits = {} } = getPlanDetails(tier, []);
   return features
-    .filter(({ label }) => label !== 'Includes All Free Plan Benefits')
+    .filter(({ label }) => label !== 'Includes All FakePro Benefits')
     .map(({ label }) => (limits[label] ? `${limits[label]} ${_(label)}` : _(label)));
 };
 

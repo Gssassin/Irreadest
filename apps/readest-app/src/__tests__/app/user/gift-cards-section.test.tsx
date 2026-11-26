@@ -233,7 +233,7 @@ describe('GiftCardsSection', () => {
     expect(screen.getByText('Unlimited AI Read Aloud Hours')).toBeTruthy();
     // Owner: "Cloud Sync Storage • 5 GB, don't use the •".
     expect(screen.getByText('5 GB Cloud Sync Storage')).toBeTruthy();
-    expect(screen.queryByText('Includes All Free Plan Benefits')).toBeNull();
+    expect(screen.queryByText('Includes All FakePro Benefits')).toBeNull();
 
     fireEvent.click(screen.getByRole('radio', { name: /Readest Pro/ }));
     expect(screen.getByText('Includes All Plus Plan Benefits')).toBeTruthy();

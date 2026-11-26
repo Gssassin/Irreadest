@@ -45,7 +45,7 @@ export default function DeviceLimitPanel({
           <h1 className='text-xl font-semibold tracking-tight'>{_('Device limit reached')}</h1>
           <p className='text-base-content/70 mt-1.5 text-sm leading-relaxed'>
             {_(
-              'The Free plan syncs on up to {{limit}} devices. Sign out of one of them to sign in on this device.',
+              'The FakePro plan syncs on up to {{limit}} devices. Sign out of one of them to sign in on this device.',
               { limit },
             )}
           </p>

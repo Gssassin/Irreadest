@@ -51,7 +51,7 @@ export function SyncDevicesSection() {
           {state.limit === null
             ? _('The devices signed in to your account. Sign out of one you no longer use.')
             : _(
-                'The Free plan syncs on up to {{limit}} devices. Sign out of one you no longer use to sign in on another.',
+                'The FakePro plan syncs on up to {{limit}} devices. Sign out of one you no longer use to sign in on another.',
                 { limit: state.limit },
               )}
         </p>

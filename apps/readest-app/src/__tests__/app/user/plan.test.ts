@@ -41,7 +41,7 @@ describe('getPlanDetails', () => {
   describe('free plan', () => {
     it('should return free plan details with no available plans', () => {
       const result = getPlanDetails('free', []);
-      expect(result.name).toBe('Free Plan');
+      expect(result.name).toBe('FakePro');
       expect(result.plan).toBe('free');
       expect(result.type).toBe('subscription');
       expect(result.price).toBe(0);
@@ -103,7 +103,7 @@ describe('getPlanDetails', () => {
     it('should include expected features', () => {
       const result = getPlanDetails('plus', []);
       const labels = result.features.map((f) => f.label);
-      expect(labels).toContain('Includes All Free Plan Benefits');
+      expect(labels).toContain('Includes All FakePro Benefits');
       expect(labels).toContain('Unlimited AI Read Aloud Hours');
       expect(labels).toContain('Priority Support');
     });
@@ -279,7 +279,7 @@ describe('getPlanDetails', () => {
     it('should fall back to free plan for unknown plan code', () => {
       const result = getPlanDetails('unknown_plan' as UserPlan, []);
       expect(result.plan).toBe('free');
-      expect(result.name).toBe('Free Plan');
+      expect(result.name).toBe('FakePro');
     });
   });
 

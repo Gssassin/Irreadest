@@ -213,10 +213,12 @@ export function getPlanDetails(
     }
     case 'free':
       return {
-        name: _('Free Plan'),
+        // This fork presents the free tier with a paid-looking name and accent;
+        // the plan code stays `free`, so entitlements are unchanged.
+        name: _('FakePro'),
         plan: planCode,
         type: 'subscription',
-        color: 'not-eink:bg-slate-200 not-eink:text-slate-800 eink-bordered',
+        color: 'not-eink:bg-purple-200 not-eink:text-purple-800 eink-bordered',
         hintColor: 'text-base-content/60',
         price: 0,
         currency,
@@ -273,7 +275,7 @@ export function getPlanDetails(
         interval: interval === 'month' ? _('month') : _('year'),
         features: [
           {
-            label: _('Includes All Free Plan Benefits'),
+            label: _('Includes All FakePro Benefits'),
           },
           {
             label: _('Unlimited AI Read Aloud Hours'),

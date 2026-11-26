@@ -2,9 +2,46 @@ name: Self-Build Irreadest
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: '选择要编译的平台'
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - android
+          - windows
+          - linux
+      tag_name:
+        description: 'Release 标签名（留空则自动使用 v版本号-日期）'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          BASE=$(node -p "require('./apps/readest-app/package.json').version")
+          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          TAG="${{ inputs.tag_name }}"
+          if [ -z "$TAG" ]; then
+            TAG="v${BASE}-${DATE}"
+          fi
+          echo "version=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +56,7 @@ jobs:
             platform: android
             rust_target: aarch64-linux-android
 
+    if: inputs.platform == 'all' || inputs.platform == matrix.config.platform
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 90
     steps:
@@ -36,6 +74,8 @@ jobs:
         with:
           targets: ${{ matrix.config.rust_target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: irreadest-${{ matrix.config.platform }}
 
       - name: Install JS deps & setup vendors
         run: |
@@ -53,13 +93,20 @@ jobs:
       - name: Linux setup (CEF)
         if: matrix.config.platform == 'linux'
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libclang-dev g++ libfontconfig-dev \
             libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
             gir1.2-javascriptcoregtk-4.1 gir1.2-webkit2-4.1 libappindicator3-dev \
             librsvg2-dev patchelf xdg-utils libnss3 libpulse0 libspeechd2 libxkbcommon-x11-0 jq
-          cargo install tauri-cli --git https://github.com/readest/tauri \
-            --rev 6beeb209b5514f597a26f48b7a5b9fe4c59b5f12 --locked --force
+
+          rev=6beeb209b5514f597a26f48b7a5b9fe4c59b5f12
+          marker="$HOME/.cargo/bin/.cargo-tauri-rev"
+          if [ ! -x "$HOME/.cargo/bin/cargo-tauri" ] || [ "$(cat "$marker" 2>/dev/null || true)" != "$rev" ]; then
+            cargo install tauri-cli --git https://github.com/readest/tauri --rev "$rev" --locked --force
+            echo "$rev" > "$marker"
+          fi
+
           nss_dir=$(dirname "$(find /usr/lib -path '*-linux-gnu/nss/libsoftokn3*' -print -quit)")
           lib_dir=${nss_dir%/nss}
           sudo cp -f --remove-destination "$nss_dir"/*.so "$lib_dir/"
@@ -139,13 +186,36 @@ jobs:
           fi
 
           pnpm tauri android build -t aarch64
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
+            "../../Irreadest_${{ needs.prepare.outputs.version }}_arm64.apk"
 
-      - name: Upload Artifacts
+      - name: Upload Build Output
         uses: actions/upload-artifact@v4
         with:
-          name: irreadest-${{ matrix.config.platform }}
+          name: release-${{ matrix.config.platform }}
           path: |
             target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
-            apps/readest-app/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+            Irreadest_*_arm64.apk
+
+  publish-release:
+    needs: [prepare, build]
+    if: always() && (needs.build.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Irreadest ${{ needs.prepare.outputs.tag }}
+          generate_release_notes: false
+          body: |
+            基于 Readest ${{ needs.prepare.outputs.version }} 的自用编译版本（已解锁第三方云存储同步、关闭官方自动更新，支持与官方 Readest 共存）。
+          files: dist/*

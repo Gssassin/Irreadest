@@ -1,0 +1,151 @@
+name: Self-Build Irreadest
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: windows-latest
+            platform: windows
+            rust_target: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04
+            platform: linux
+            rust_target: x86_64-unknown-linux-gnu
+          - os: ubuntu-latest
+            platform: android
+            rust_target: aarch64-linux-android
+
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.config.rust_target }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install JS deps & setup vendors
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @readest/readest-app setup-vendors
+
+      - name: Create env file
+        shell: bash
+        run: |
+          cat > apps/readest-app/.env.local << 'EOF'
+          NEXT_PUBLIC_APP_PLATFORM=tauri
+          NEXT_PUBLIC_SELF_HOSTED=true
+          EOF
+
+      - name: Linux setup (CEF)
+        if: matrix.config.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libclang-dev g++ libfontconfig-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+            gir1.2-javascriptcoregtk-4.1 gir1.2-webkit2-4.1 libappindicator3-dev \
+            librsvg2-dev patchelf xdg-utils libnss3 libpulse0 libspeechd2 libxkbcommon-x11-0 jq
+          cargo install tauri-cli --git https://github.com/readest/tauri \
+            --rev 6beeb209b5514f597a26f48b7a5b9fe4c59b5f12 --locked --force
+          nss_dir=$(dirname "$(find /usr/lib -path '*-linux-gnu/nss/libsoftokn3*' -print -quit)")
+          lib_dir=${nss_dir%/nss}
+          sudo cp -f --remove-destination "$nss_dir"/*.so "$lib_dir/"
+          conf=apps/readest-app/src-tauri/tauri.conf.json
+          jq --arg d "$lib_dir" '.bundle.linux.appimage.files += {
+            "/usr/lib/libspeechd.so.2": ($d + "/libspeechd.so.2"),
+            "/usr/lib/libxkbcommon-x11.so.0": ($d + "/libxkbcommon-x11.so.0")
+          }' "$conf" > "$conf.tmp" && mv "$conf.tmp" "$conf"
+
+      - name: Setup Java (Android)
+        if: matrix.config.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Setup Android SDK
+        if: matrix.config.platform == 'android'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android NDK
+        if: matrix.config.platform == 'android'
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Build Windows
+        if: matrix.config.platform == 'windows'
+        shell: bash
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          cd apps/readest-app
+          pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Build Linux
+        if: matrix.config.platform == 'linux'
+        env:
+          TAURI_CEF_CARGO: '1'
+          STRACE_MODE: '0'
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          cd apps/readest-app
+          pnpm tauri build
+
+      - name: Build Android
+        if: matrix.config.platform == 'android'
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          KEY_B64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd apps/readest-app
+          sed -i 's/"com.bilingify.irreadest"/"com.bilingify.readest"/' src-tauri/tauri.conf.json
+          rm -rf src-tauri/gen/android
+          pnpm tauri android init
+          pnpm tauri icon ../../data/icons/readest-book.png
+          git checkout .
+
+          if [ -n "$KEY_B64" ]; then
+            base64 -d <<< "$KEY_B64" > "$RUNNER_TEMP/keystore.jks"
+            cat > src-tauri/gen/android/keystore.properties << EOF
+          keyAlias=$KEY_ALIAS
+          password=$KEY_PASS
+          storeFile=$RUNNER_TEMP/keystore.jks
+          EOF
+          else
+            keytool -genkey -v -keystore "$RUNNER_TEMP/keystore.jks" \
+              -keyalg RSA -keysize 2048 -validity 10000 -alias irreadest \
+              -storepass irreadest123 -keypass irreadest123 -dname "CN=Irreadest"
+            cat > src-tauri/gen/android/keystore.properties << EOF
+          keyAlias=irreadest
+          password=irreadest123
+          storeFile=$RUNNER_TEMP/keystore.jks
+          EOF
+          fi
+
+          pnpm tauri android build -t aarch64
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: irreadest-${{ matrix.config.platform }}
+          path: |
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+            apps/readest-app/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
